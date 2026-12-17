@@ -1,10 +1,30 @@
+# Elixir build artifacts & dependencies
+/.fetch
 /_build/
 /cover/
 /deps/
 /doc/
-/.fetch
-
-erl_crash.dump
-*.ez
-eth_sync-*.tar
 /tmp
+*.beam
+*.ez
+erl_crash.dump
+eth_sync-*.tar
+
+# Synced blockchain data & local runtime exports
+# /priv/data/
+# *.jsonl
+# *.jsonl.gz
+
+# Secrets & local environment files
+.env
+.env.*
+config/*.secret.exs
+
+# Editor & OS files
+.DS_Store
+.elixir_ls/
+.idea/
+.lexical/
+.vscode/
+*.swp
+*~

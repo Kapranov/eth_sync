@@ -4,8 +4,8 @@ defmodule EthSync.MixProject do
   def project do
     [
       app: :eth_sync,
-      version: "0.1.0",
-      elixir: "~> 1.11",
+      version: "0.2.0",
+      elixir: "~> 1.20.5",
       start_permanent: Mix.env() == :prod,
       deps: deps()
     ]
@@ -20,10 +20,10 @@ defmodule EthSync.MixProject do
 
   defp deps do
     [
-      {:gen_stage, "~> 1.1"},
-      {:hackney, "~> 1.17"},
-      {:jason, "~> 1.2"},
-      {:tesla, "~> 1.4"}
+      {:gen_stage, "~> 1.3.2"},
+      {:hackney, "~> 4.14.1"},
+      {:jason, "~> 1.4.1"},
+      {:tesla, "~> 1.23.0"}
     ]
   end
 end

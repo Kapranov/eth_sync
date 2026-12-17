@@ -1,264 +1,201 @@
-# Understanding Elixir’s GenStages: Querying the Blockchain
+# EthSync
 
-```
-bash> mix new eth_sync -sup
-```
+#### Updated version 20 Dec 2026 by Oleg G.Kapranov
 
-We'll dive into Elixir’s GenStage module. Along the way, we'll explain
-backpressure and we’ll write a Genstage to query the blockchain. Let’s
-start by discussing how using a GenStage can solve buffering problems.
+An Ethereum block and transaction indexer built in Elixir using **GenStage** and **Tesla**. `EthSync` streams blocks from an Ethereum JSON-RPC endpoint (such as Infura), decodes hex-encoded block and transaction payloads into structured Elixir types, and persists them to daily-rotated, auto-compressed JSON Lines (`.jsonl` / `.jsonl.gz`) shards with automatic checkpoint resumption.
 
-## What Is a GenStage?
+## Architecture
 
-Imagine you’re consuming data from an external source. That source could
-be anything “streamable” - such as reading a file line-by-line, a table
-in a database, or even a sequence of requests to a 3rd party API.
+```text
++-------------------+       demand        +-------------------+
 
-In such scenarios, where you need to stream data into your system, and
-probably do some processing on each data point, it’s common to use a
-buffer to read in a few items, process the whole batch, and then fetch a
-new set into the buffer.
+| EthSync.Consumer  | ------------------> | EthSync.Producer  |
+|   (GenStage)      | <------------------ |   (GenStage)      |
++-------------------+   {:ok, raw_block}  +-------------------+
 
-With that approach, you may run into one of two problems: the buffer can
-get too small, or the buffer van get too large.
+         |                                          |
+         v                                          v
++-------------------+                     +-------------------+
 
-1. **Buffer Too Small** This happens if you read too few items at a
-   time. Since you’re switching back and forth between reading and
-   processing items, there will be a performance cost from the task
-   switching. In the example of reading a file, your hardware or
-   Operating System may be reading more data than what you’re actually
-   requesting, resulting in sub-optimal performance, in addition to
-   having to fetch the same part of the file later on.
-2. **Buffer Too Large** In this case, you request too much from your
-   data source. You may end up either creating a bottleneck (e.g. having
-   to wait for your hard drive to read everything you requested), or not
-   being able to process all the data in an efficient manner.
-   If you’ve ever heard of a buffer overflow (a common performance
-   and security concern), this is it. You’re reading more than what your
-   system can keep up with, resulting in all kinds of problems, from
-   performance to actual failures.
+|   EthSync.Block   |                     |  EthSync.Infura   |
+| (Hex RPC Decoder) |                     |  (Tesla JSON-RPC) |
++-------------------+                     +-------------------+
+         |
+         v
++-----------------------+
 
-## The Solution: Backpressure
-
-The term **backpressure** refers to the behavior of a system that builds
-up input, then halts the receiving of new data once the buffer is full,
-resuming it once again when the system is ready to handle it.
-
-This is the core idea behind Elixir’s GenStage.
-
-## GenStage
-
-GenStage is an abstraction built on top of GenServer to provide a simple
-way to create a Producer/Consumer architecture, while automatically
-managing the concept of backpressure.
-
-In a GenStage, you create a pipeline of multiple Producers & Consumers.
-Producers generate data points, or read them from a source, and then
-pass them down to the pipeline. They can then be sent through one or
-more Consumers that will do whatever processing you need done.
-
-The idea of backpressure is applied in the way items are created in a
-Producer. When the pipeline is ready to receive new items, the
-`handle_demand/2` function of the Producer is called, requesting a
-specific amount of items.
-
-The amount requested is decided internally (although you can specify a
-maximum value), and the function is called whenever there is room for
-them in the pipeline. If items take too long to process, Producers end
-up being idle for a while, thus relieving some pressure from the system.
-
-## Use Case
-
-As an example of what a GenStage can be useful for, let’s consider
-reading chunks of data from an external data source. In this case, we’ll
-use the [Ethereum][1] blockchain, since it fits this concept nicely.
-
-A blockchain is composed of a series of blocks, each one containing
-multiple transactions. If we want to process the entire blockchain (for
-example, to look up all transactions involving a given address, or to
-listen to it continuously when integrating with your application), a
-GenStage is a perfect fit.
-
-In this context, each block can be considered as a single data item.
-Let’s see how this can be achieved.
-
-## Querying the Blockchain
-
-We’re going to use [Infura’s][2] public HTTP API to interact with the
-Ethereum blockchain. Let’s start by building a wrapper to its interface.
-I’ll be using the [Tesla][3] library for this (this is just a personal
-preference, feel free to choose your own).
-
-```
-defmodule EthSync.Infura do
-  use Tesla
-
-  plug(Tesla.Middleware.BaseUrl, "https://ropsten.infura.io/v3/your_key")
-  plug(Tesla.Middleware.JSON, decode_content_types: ["text/plain; charset=utf-8"])
-
-  @doc """
-  Get an entire block
-  """
-  def get_block(number) do
-    case call(:eth_getBlockByNumber, [to_hex(number), true]) do
-      {:ok, nil} -> {:error, :block_not_found}
-      error -> error
-    end
-  end
-
-  @doc """
-  Converts integer values to hex strings
-  """
-  def to_hex(decimal), do: "0x" <> Integer.to_string(decimal, 16)
-
-  @doc """
-  Sends a JSON-RPC call to the server
-  """
-  def call(method, params) do
-    case post("", %{jsonrpc: "2.0", id: "call_id", method: method, params: params}) do
-      {:ok, %Tesla.Env{status: 200, body: %{"result" => result}}} -> {:ok, result}
-      {:error, _} = error -> error
-    end
-  end
-end
+| EthSync.Storage.Jsonl |
+| (Daily Rotation + GZ) |
++-----------------------+
 ```
 
-We’ll only need a single endpoint for this: getting a block’s data,
-given its index on the chain. The block number must be given in
-hexadecimal format, so we also need a helper method to handle the
-conversion.
+### Key Components
+* **`EthSync.Infura`**: Runtime-configured `Tesla.client/1` wrapper for Ethereum JSON-RPC calls (`eth_blockNumber`, `eth_getBlockByNumber`), handling HTTP `429`/`5xx`, JSON-RPC errors, and transport failures.
+* **`EthSync.Producer`**: Demand-driven `GenStage` producer that:
+  * Resumes automatically from `last_saved_block + 1` on startup (falling back to `:latest` on a fresh run).
+  * Polls the chain head (`Process.send_after/3`) when `:block_not_found` is reached without skipping block numbers.
+  * Retries transient rate limits (`429`) and network timeouts with capped exponential backoff.
+* **`EthSync.Consumer`**: `GenStage` consumer with bounded demand (`max_demand: 5, min_demand: 1`) that decodes raw RPC blocks via `EthSync.Block` and writes them via `EthSync.Storage.Jsonl`.
+* **`EthSync.Block`**: Decodes `0x`-prefixed hex fields (`number`, `timestamp`, `gasUsed`, `value`, `gasPrice`, `nonce`) into native Elixir integers, `%DateTime{}` structs, and transaction maps.
+* **`EthSync.Storage.Jsonl`**: Appends JSON-encoded blocks to daily-rotated files (`blocks_YYYY-MM-DD.jsonl`), asynchronously compresses closed days to `.jsonl.gz` via `:zlib`, and reads the last block in O(1) from EOF on restart.
 
-We can verify that this is working via `iex`:
+---
 
-```
-bash> iex --sname ethsync@localhost -S mix
-iex> EthSync.Infura.get_block(1)
-iex> {:ok,
-  %{
-    "difficulty" => "0xf3a00",
-    "extraData" => "0xd883010503846765746887676f312e372e318664617277696e",
-    "gasLimit" => "0xffc001",
-    "gasUsed" => "0x0",
-    "hash" => "0x41800b5c3f1717687d85fc9018faac0a6e90b39deaa0b99e7fe4fe796ddeb26a",
-    "logsBloom" => "0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
-    "miner" => "0xd1aeb42885a43b72b518182ef893125814811048",
-    "mixHash" => "0x0f98b15f1a4901a7e9204f3c500a7bd527b3fb2c3340e12176a44b83e414a69e",
-    "nonce" => "0x0ece08ea8c49dfd9",
-    "number" => "0x1",
-    "parentHash" => "0x41941023680923e0fe4d74a34bdac8141f2540e3ae90623718e47d66d1ca4a2d",
-    "receiptsRoot" => "0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421",
-    "sha3Uncles" => "0x1dcc4de8dec75d7aab85b567b6ccd41ad312451b948a7413f0a142fd40d49347",
-    "size" => "0x218",
-    "stateRoot" => "0xc7b01007a10da045eacb90385887dd0c38fcb5db7393006bdde24b93873c334b",
-    "timestamp" => "0x58318da2",
-    "totalDifficulty" => "0x1f3a00",
-    "transactions" => [],
-    "transactionsRoot" => "0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421",
-    "uncles" => []
-  }
-}
-iex> EthSync.Infura.get_block(1_000_000_000_000)
-{:error, :block_not_found}
-```
+## Requirements
 
-## Building the Producer
+* **Erlang/OTP 29.2** & **Elixir 1.20.5** (pinned in `.tool-versions`)
+* **Infura API Key** (or any compatible Ethereum JSON-RPC endpoint)
+* CLI tools for `Makefile` stats/queries: `jq`, `zcat`, `zgrep`
 
-Our Producer will be a process with the responsibility of fetching
-Ethereum blocks.
+---
 
-```
-defmodule EthSync.Producer do
-  use GenStage
-  alias EthSync.Infura
+## Quick Start (Development)
 
-  def init(_), do: {:producer, 1}
+0. **Helps:**
+   ```bash
+   make help
+   ```
 
-  def handle_demand(demand, next_block) when demand > 0 do
-    IO.puts("Demanding #{demand}")
+1. **Install runtime tools and dependencies:**
+   ```bash
+   make setup
+   ```
 
-    blocks =
-      next_block..(next_block - 1 + demand)
-      |> Enum.map(fn n ->
-        IO.puts("Fetching block #{n}")
-        Infura.get_block(n)
-      end)
+2. **Configure your Infura API key:**
+   ```bash
+   export INFURA_API_KEY="your_infura_project_id"
+   # Optional: override network (defaults to https://infura.io)
+   export INFURA_BASE_URL="https://infura.io"
+   ```
 
-    {:noreply, blocks, next_block + length(blocks)}
-  end
-end
-```
+3. **Run the test suite and checks:**
+   ```bash
+   make check
+   ```
 
-## Building the Consumer
+4. **Start an interactive session:**
+   ```bash
+   make run
+   ```
 
-The Consumer will receive lists of blocks and then process them. In the
-example, we’ll use `:timer.sleep/1` to simulate processing time since
-we’re not doing any actual work. Keep in mind that the list of blocks
-received is not necessarily the same as what was sent in the Producer.
-Items can be buffered according to the GenStage’s internal rules. It may
-also happen that you have multiple Consumers and items get split between
-them.
+5. **Metadata summary:**
 
-```
-defmodule EthSync.Consumer do
-  use GenStage
+   ```bash
+   zcat priv/data/blocks_2026-12-16.jsonl.gz | jq '.number'
+   make query BLOCK=26649232
+   make query BLOCK=26649232 SUMMARY=1
 
-  def init(_), do: {:consumer, nil}
+   zcat priv/data/blocks_2026-12-16.jsonl.gz | jq -r '.transactions[].hash'
+   make query-tx DATA_DIR=priv/data TX=0x347adf93ee9e106809f86b47cec631ba68fba13d195d4c8f98c6d1fff161222a
+   ```
+6. **Monitor synced data:**
 
-  def handle_events(blocks, _from, state) do
-    blocks
-    |> Enum.each(fn
-      {:ok, %{"number" => n}} ->
-        IO.puts("Received block #{n}")
-        :timer.sleep(1_000)
-    end)
+   ```bash
+   wc -l priv/data/blocks_2026-12-16.jsonl.gz
+   zcat priv/data/blocks_2026-12-16.jsonl.gz | tail -n 1 | jq '{number, hash, timestamp, tx_count: (.transactions | length)}'
+   ```
 
-    {:noreply, [], state}
-  end
-end
-```
+---
 
-## Wiring It All Up
+## Configuration
 
-To start the pipeline, we need to start the processes for our Producer &
-Consumer, and then link them together, so that items produced by the
-former get sent out to the latter:
+Runtime configuration is managed via environment variables in `config/runtime.exs`:
 
-```
-bash> iex --sname ethsync -S mix
-iex> {:ok, producer} = GenStage.start_link(EthSync.Producer, [])
-{:ok, #PID<0.160.0>}
-iex> {:ok, consumer} = GenStage.start_link(EthSync.Consumer, [])
-{:ok, #PID<0.162.0>}
-iex> GenStage.sync_subscribe(consumer, to: producer, max_demand: 3)
-{:ok, #Reference<0.2486793675.579338241.116277>}
-Demanding 3
-Received block 0x1
-Received block 0x2
-Received block 0x3
-Demanding 1
-Received block 0x4
-Received block 0x5
-Demanding 1
-...
-```
+| Variable | Required | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `INFURA_API_KEY` | Yes (except `:test`) | — | Infura Project ID / API key |
+| `INFURA_BASE_URL` | No | `https://infura.io` | Ethereum JSON-RPC base URL |
+| `JSONL_PATH` | No | `~/.local/share/eth_sync/blocks.jsonl` | Base output path for JSONL shards |
 
-Notice that even though we start the Producer at the beginning, it only
-started fetching blocks once we wired the Consumer to it. That’s because
-there was no demand until that point. Additionally, even though we
-specify `max_demand: 3`, that’s not necessarily the amount requested at
-all times. Since we only have a single Consumer, and it takes 1 second
-to process each block, the GenStage is smart enough not to overflow it
-with too many blocks. It adjusts the number of events as needed.
+Compile-time defaults in `config/config.exs`:
+* `start_sync`: `true` (`false` in `config/test.exs`)
+* `jsonl_rotation`: `:daily` (`:daily`, `{:blocks, 10_000}`, or `:none`)
 
-## Consumed the coolness?
+---
 
-With the Producer, Consumer and having wired them together we’ve created
-a basic GenServer example. We love how GenStages provides an elegant way
-to create a producer/consumer architecture that automatically manages
-Backpressure.
+## Makefile Commands
 
-### 13 Feb 2021 by Oleg G.Kapranov
+Run `make` or `make help` to view all targets:
+
+| Command | Description |
+| :--- | :--- |
+| `make tools` | Install Erlang & Elixir versions from `.tool-versions` via `asdf` |
+| `make setup` | Bootstrap runtime tools (`make tools`) and Mix dependencies (`make deps`) |
+| `make compile` | Compile with `--warnings-as-errors` |
+| `make format` | Format Elixir source and config files |
+| `make test` | Run the ExUnit test suite |
+| `make check` | Run formatter check, strict compile, and tests |
+| `make run` | Source `~/.config/eth_sync/env` (if present) and start `iex -S mix` |
+| `make release` | Build a production `MIX_ENV=prod` Elixir release |
+| `make deploy` | Run tests, rebuild release, and restart the systemd service |
+| `make start` / `stop` / `restart` | Control the `eth_sync.service` systemd user unit |
+| `make status` | Show systemd service status and JSONL shard file sizes |
+| `make logs` | Tail live logs from `journalctl --user -u eth_sync.service` |
+| `make stats` | Summarize total blocks, transactions, block/date range, and disk usage |
+| `make query BLOCK=<num> [SUMMARY=1]` | Inspect a specific block across all `.jsonl` / `.jsonl.gz` shards |
+| `make query-tx TX=<hash>` | Look up a single transaction hash across all shards |
+
+---
+
+## Production Deployment (Elixir Release + systemd)
+
+1. **Create the environment file (`~/.config/eth_sync/env`):**
+   ```bash
+   mkdir -p ~/.config/eth_sync ~/.local/share/eth_sync
+   cat <<'EOF' > ~/.config/eth_sync/env
+   INFURA_API_KEY=your_actual_infura_key
+   INFURA_BASE_URL=https://infura.io
+   JSONL_PATH=/home/kapranov/.local/share/eth_sync/blocks.jsonl
+   EOF
+   chmod 600 ~/.config/eth_sync/env
+   ```
+
+2. **Build the release:**
+   ```bash
+   make release
+   ```
+
+3. **Install and enable the systemd user service (`~/.config/systemd/user/eth_sync.service`):**
+   ```ini
+   [Unit]
+   Description=EthSync Ethereum Block Indexer
+   After=network-online.target
+   Wants=network-online.target
+
+   [Service]
+   Type=exec
+   EnvironmentFile=%h/.config/eth_sync/env
+   WorkingDirectory=%h/.local/share/eth_sync
+   ExecStart=/home/kapranov/Projects/bin/elixir-projects/eth_sync/_build/prod/rel/eth_sync/bin/eth_sync start
+   ExecStop=/home/kapranov/Projects/bin/elixir-projects/eth_sync/_build/prod/rel/eth_sync/bin/eth_sync stop
+   Restart=on-failure
+   RestartSec=5
+   KillSignal=SIGTERM
+   TimeoutStopSec=30
+
+   [Install]
+   WantedBy=default.target
+   ```
+
+4. **Enable lingering and start the service:**
+   ```bash
+   systemctl --user daemon-reload
+   systemctl --user enable --now eth_sync.service
+   sudo loginctl enable-linger \$USER
+   ```
+
+5. **Monitor and query synced data:**
+   ```bash
+   make status
+   make stats
+   make logs
+   ```
+
+----
+
+#### lugatex(at)yahoo(dot)com
 
 [1]: https://www.ethereum.org/
 [2]: https://infura.io/
 [3]: https://github.com/teamon/tesla
+[4]: https://github.com/Kapranov/eth_sync
