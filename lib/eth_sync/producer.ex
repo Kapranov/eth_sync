@@ -14,6 +14,7 @@ defmodule EthSync.Producer do
   @default_poll_interval_ms 3_000
   @name __MODULE__
 
+  @spec start_link(any()) :: :ignore | {:error, any()} | {:ok, pid()}
   def start_link([]), do: start_link(:latest)
 
   def start_link(opts) when is_list(opts) do
@@ -31,6 +32,19 @@ defmodule EthSync.Producer do
   end
 
   @impl true
+  @spec init(:latest | :resume | keyword() | integer()) ::
+          {:producer,
+           %{
+             base_backoff_ms: any(),
+             demand: 0,
+             jsonl_path: any(),
+             max_backoff_ms: any(),
+             next_block: number(),
+             poll_interval_ms: any(),
+             retry_attempt: 0,
+             timer: nil
+           }}
+          | {:stop, any()}
   def init(opts) when is_list(opts) do
     initial_block = Keyword.get(opts, :initial_block, :resume)
     poll_interval_ms = Keyword.get(opts, :poll_interval_ms, @default_poll_interval_ms)
@@ -95,12 +109,16 @@ defmodule EthSync.Producer do
   end
 
   @impl true
+  @spec handle_demand(number(), %{:demand => number(), optional(any()) => any()}) ::
+          {:noreply, list(), %{:demand => any(), optional(any()) => any()}}
   def handle_demand(incoming_demand, state) when incoming_demand > 0 do
     Logger.debug("Demanding #{incoming_demand}")
     dispatch_blocks(%{state | demand: state.demand + incoming_demand})
   end
 
   @impl true
+  @spec handle_info(:poll_head, %{:timer => any(), optional(any()) => any()}) ::
+          {:noreply, list(), %{:demand => any(), optional(any()) => any()}}
   def handle_info(:poll_head, state) do
     dispatch_blocks(%{state | timer: nil})
   end

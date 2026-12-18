@@ -3,6 +3,7 @@ defmodule EthSync.Infura do
 
   @name __MODULE__
 
+  @spec client() :: Tesla.Client.t()
   @doc """
   Builds a Tesla client for Infura JSON-RPC requests
   """
@@ -19,6 +20,7 @@ defmodule EthSync.Infura do
     Tesla.client(middleware)
   end
 
+  @spec latest_block_number(binary() | Tesla.Client.t()) :: {:error, any()} | {:ok, integer()}
   @doc """
   Fetches the current latest block number as an integer
   """
@@ -32,6 +34,7 @@ defmodule EthSync.Infura do
     end
   end
 
+  @spec get_block(binary() | Tesla.Client.t(), integer()) :: {:error, any()} | {:ok, any()}
   @doc """
   Get an entire block
   """
@@ -42,11 +45,13 @@ defmodule EthSync.Infura do
     end
   end
 
+  @spec to_hex(integer()) :: <<_::16, _::_*8>>
   @doc """
   Converts integer values to hex strings
   """
   def to_hex(decimal), do: "0x" <> Integer.to_string(decimal, 16)
 
+  @spec call(binary() | Tesla.Client.t(), any(), any()) :: {:error, any()} | {:ok, any()}
   @doc """
   Sends a JSON-RPC call to the server
   """

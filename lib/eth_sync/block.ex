@@ -5,6 +5,15 @@ defmodule EthSync.Block do
   @enforce_keys [:number, :hash, :timestamp, :transactions]
   defstruct [:number, :hash, :parent_hash, :timestamp, :gas_used, :gas_limit, :transactions]
 
+  @spec from_rpc(map()) :: %EthSync.Block{
+          gas_limit: nil | integer(),
+          gas_used: nil | integer(),
+          hash: any(),
+          number: nil | integer(),
+          parent_hash: any(),
+          timestamp: nil | DateTime.t(),
+          transactions: list()
+        }
   def from_rpc(raw) when is_map(raw) do
     %__MODULE__{
       number: hex_to_int(raw["number"]),

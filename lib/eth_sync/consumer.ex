@@ -12,6 +12,7 @@ defmodule EthSync.Consumer do
 
   @name __MODULE__
 
+  @spec start_link(keyword()) :: :ignore | {:error, any()} | {:ok, pid()}
   def start_link(opts \\ []) do
     start_opts =
       case Keyword.get(opts, :name, __MODULE__) do
@@ -23,6 +24,7 @@ defmodule EthSync.Consumer do
   end
 
   @impl true
+  @spec init(keyword()) :: {:consumer, %{persist_fn: any()}, [{:subscribe_to, any()}, ...]}
   def init(opts) do
     persist_fn = Keyword.get(opts, :persist_fn, &Jsonl.write_block/1)
     subscribe_to = Keyword.get(opts, :subscribe_to, [{Producer, max_demand: 5, min_demand: 1}])
@@ -30,6 +32,7 @@ defmodule EthSync.Consumer do
   end
 
   @impl true
+  @spec handle_events(any(), any(), any()) :: {:noreply, [], any()}
   def handle_events(blocks, _from, state) do
     Enum.each(blocks, &process_block(&1, state.persist_fn))
     {:noreply, [], state}

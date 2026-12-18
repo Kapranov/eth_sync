@@ -6,6 +6,15 @@ defmodule EthSync.Storage.Jsonl do
   @default_path "priv/data/blocks.jsonl"
   @chunk_size 4_096
 
+  @spec write_block(any(), any(), :daily | :none | {:blocks, pos_integer()}, any()) ::
+          :ok
+          | {:error,
+             atom()
+             | %{
+                 :__exception__ => any(),
+                 :__struct__ => Jason.EncodeError | Protocol.UndefinedError,
+                 optional(atom()) => any()
+               }}
   def write_block(block, path \\ default_path(), rotation \\ default_rotation(), opts \\ []) do
     target_path = rotated_path(block, path, rotation)
 
@@ -17,6 +26,7 @@ defmodule EthSync.Storage.Jsonl do
     end
   end
 
+  @spec last_block_number(any(), any()) :: any()
   @doc """
   Returns {:ok, number} for the last saved block across rotated (.jsonl or .jsonl.gz)
   or single JSONL files, or :empty if no valid records exist.
@@ -32,14 +42,17 @@ defmodule EthSync.Storage.Jsonl do
     end)
   end
 
+  @spec default_path() :: any()
   def default_path do
     Application.get_env(:eth_sync, :jsonl_path, @default_path)
   end
 
+  @spec default_rotation() :: any()
   def default_rotation do
     Application.get_env(:eth_sync, :jsonl_rotation, :daily)
   end
 
+  @spec rotated_path(any(), any(), :daily | :none | {:blocks, pos_integer()}) :: any()
   @doc false
   def rotated_path(_block, base_path, :none), do: base_path
 
@@ -61,6 +74,7 @@ defmodule EthSync.Storage.Jsonl do
     insert_suffix(base_path, suffix)
   end
 
+  @spec compress_file(binary()) :: :ok | {:error, atom()} | {:ok, <<_::24, _::_*8>>}
   @doc """
   Compresses `source_path` into `source_path <> ".gz"` using streaming :zlib
   and removes the original file only after compression succeeds.
