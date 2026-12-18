@@ -95,6 +95,20 @@ An Ethereum block and transaction indexer built in Elixir using **GenStage** and
    zcat priv/data/blocks_2026-12-16.jsonl.gz | tail -n 1 | jq '{number, hash, timestamp, tx_count: (.transactions | length)}'
    ```
 
+7. **Run shell with your `JSONL_PATH` environment variable set:**
+
+   ```bash
+   JSONL_PATH="priv/data/blocks.jsonl" iex -S mix
+
+   JSONL_PATH="priv/data/blocks.jsonl" mix run --no-halt
+
+   # Should return: "priv/data/blocks.jsonl"
+   EthSync.Storage.Jsonl.default_path()
+
+   # Should return: "priv/data/blocks_2026-12-18.jsonl"
+   EthSync.Storage.Jsonl.rotated_path(%{}, EthSync.Storage.Jsonl.default_path(), :daily)
+   ```
+
 ---
 
 ## Configuration

@@ -6,7 +6,7 @@ DATA_DIRS := $(DATA_DIR) priv/data
 
 .DEFAULT_GOAL := help
 
-.PHONY: help tools setup deps compile format check test run release deploy start stop restart status logs stats latest query query-tx
+.PHONY: help tools setup deps compile format check clean distclean test run release deploy start stop restart status logs stats latest query query-tx
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -33,6 +33,13 @@ check: ## Run formatter check, strict compile, and test suite
 	mix format --check-formatted
 	mix compile --warnings-as-errors
 	mix test
+
+clean: ## Remove compiled build artifacts and temporary files
+	rm -rf ./deps ./tmp
+
+distclean: clean ## Wipe build artifacts, dependencies, temp files, and mix.lock
+	mix deps.clean --all
+	rm -rf _build/ mix.lock
 
 test: ## Run the ExUnit test suite
 	mix test

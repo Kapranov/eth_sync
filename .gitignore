@@ -9,6 +9,7 @@
 *.ez
 erl_crash.dump
 eth_sync-*.tar
+SESSION
 
 # Synced blockchain data & local runtime exports
 # /priv/data/
