@@ -1,6 +1,11 @@
-[![CI](https://github.com)](https://github.com)
-
 # EthSync
+
+[![CI](https://github.com)](https://github.com)
+[![Elixir](https://shields.io)](https://elixir-lang.org)
+[![OTP](https://shields.io)](https://erlang.org)
+[![Hex.pm](https://shields.io)](https://hex.pm)
+[![HexDocs](https://shields.io)](https://hexdocs.pm)
+[![License](https://shields.io)](https://github.com)
 
 #### Updated version 20 Dec 2026 by Oleg G.Kapranov
 
