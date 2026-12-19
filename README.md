@@ -1,3 +1,5 @@
+[![CI](https://github.com)](https://github.com)
+
 # EthSync
 
 #### Updated version 20 Dec 2026 by Oleg G.Kapranov
