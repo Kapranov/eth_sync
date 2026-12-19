@@ -24,8 +24,8 @@ jobs:
       - name: Set up Erlang and Elixir from .tool-versions
         uses: erlef/setup-beam@v1
         with:
-          version-file: .tool-versions
-          version-type: strict
+          otp-version: '29'
+          elixir-version: '1.20'
 
       - name: Restore Mix dependencies cache
         uses: actions/cache@v4
