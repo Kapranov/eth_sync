@@ -19,7 +19,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Erlang and Elixir from .tool-versions
         uses: erlef/setup-beam@v1
@@ -28,7 +28,7 @@ jobs:
           elixir-version: '1.20'
 
       - name: Restore Mix dependencies cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             deps
