@@ -12,6 +12,7 @@ defmodule EthSync.Producer do
   @default_base_backoff_ms 500
   @default_max_backoff_ms 30_000
   @default_poll_interval_ms 3_000
+  @default_jsonl_path "priv/data/blocks.jsonl"
   @name __MODULE__
 
   @spec start_link(any()) :: :ignore | {:error, any()} | {:ok, pid()}
@@ -50,7 +51,7 @@ defmodule EthSync.Producer do
     poll_interval_ms = Keyword.get(opts, :poll_interval_ms, @default_poll_interval_ms)
     base_backoff_ms = Keyword.get(opts, :base_backoff_ms, @default_base_backoff_ms)
     max_backoff_ms = Keyword.get(opts, :max_backoff_ms, @default_max_backoff_ms)
-    jsonl_path = Keyword.get(opts, :jsonl_path, Jsonl.default_path())
+    jsonl_path = Keyword.get(opts, :jsonl_path, @default_jsonl_path)
 
     do_init(initial_block, %{
       poll_interval_ms: poll_interval_ms,
@@ -65,7 +66,7 @@ defmodule EthSync.Producer do
       poll_interval_ms: @default_poll_interval_ms,
       base_backoff_ms: @default_base_backoff_ms,
       max_backoff_ms: @default_max_backoff_ms,
-      jsonl_path: Jsonl.default_path()
+      jsonl_path: @default_jsonl_path
     })
   end
 

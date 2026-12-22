@@ -2,7 +2,8 @@ APP_NAME := eth_sync
 SERVICE_NAME := $(APP_NAME).service
 ENV_FILE := $(HOME)/.config/$(APP_NAME)/env
 DATA_DIR := $(HOME)/.local/share/$(APP_NAME)
-DATA_DIRS := $(DATA_DIR) priv/data
+DATA_DIR := priv/data
+DATA_DIRS := $(DATA_DIR)
 
 .DEFAULT_GOAL := help
 

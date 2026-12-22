@@ -210,6 +210,89 @@ Run `make` or `make help` to view all targets:
    make stats
    make logs
    ```
+6. **Kafka:**
+   ```bash
+   # 1. Generate a cluster UUID
+   CLUSTER_ID=$(kafka-storage.sh random-uuid)
+
+   # 2. Format the KRaft storage directory using the Arch server config
+   sudo -u kafka kafka-storage.sh format --standalone -t "$CLUSTER_ID" -c /etc/kafka/server.properties
+
+   # 3. Start and enable the systemd service
+   sudo systemctl enable --now kafka.service
+
+   # 4. Check systemd service status
+   systemctl status kafka.service
+
+   # 5. Confirm port 9092 is open
+   ss -tlnp | grep 9092
+
+   # 6. Create eth.blocks and eth.transactions with multiple
+   # partitions so downstream consumers can scale horizontally:
+   kafka-topics.sh --create \
+     --bootstrap-server localhost:9092 \
+     --topic eth.blocks \
+     --partitions 3 \
+     --replication-factor 1
+
+   kafka-topics.sh --create \
+     --bootstrap-server localhost:9092 \
+     --topic eth.transactions \
+     --partitions 6 \
+     --replication-factor 1
+
+   # 7. Verify :brod Is Loaded
+   iex -S mix -e "IO.inspect(Application.ensure_all_started(:brod))"
+
+   kafka-console-consumer.sh \
+     --bootstrap-server localhost:9092 \
+     --topic eth.blocks \
+     --from-beginning
+
+   kafka-console-consumer.sh \
+     --bootstrap-server localhost:9092 \
+     --topic eth.transactions \
+     --from-beginning \
+     --max-messages 5
+
+   tail -n 2 priv/data/blocks_*.jsonl | jq .
+   ```
+7. **To wipe all existing messages:**
+   ```bash
+   # 1. Delete the eth.transactions topic
+   kafka-topics.sh --delete \
+     --bootstrap-server localhost:9092 \
+     --topic eth.transactions
+
+   # 2. Recreate it with your original partition count (6)
+   kafka-topics.sh --create \
+     --bootstrap-server localhost:9092 \
+     --topic eth.transactions \
+     --partitions 6 \
+     --replication-factor 1
+
+   # 3. Purge Messages Without Deleting the Topic
+   # 3.1. Set retention to 100ms so Kafka marks all existing log segments for deletion
+   kafka-configs.sh --bootstrap-server localhost:9092 \
+     --entity-type topics \
+     --entity-name eth.transactions \
+     --alter --add-config retention.ms=100
+
+   # 3.2. Wait ~5–10 seconds for Kafka's log cleaner background thread to purge the segments,
+   #      then remove the temporary retention override
+   kafka-configs.sh --bootstrap-server localhost:9092 \
+     --entity-type topics \
+     --entity-name eth.transactions \
+     --alter --delete-config retention.ms
+
+   # 4. Verify the Topic Is Empty
+   kafka-console-consumer.sh \
+     --bootstrap-server localhost:9092 \
+     --topic eth.transactions \
+     --from-beginning \
+     --timeout-ms 2000
+   ```
+
 
 ----
 

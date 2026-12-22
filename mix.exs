@@ -20,8 +20,10 @@ defmodule EthSync.MixProject do
 
   defp deps do
     [
+      {:brod, "~> 4.7.2"},
+      # Optional: required if using TLS/SSL with verify_peer in production
+      # {:castore, "~> 1.0"},
       {:gen_stage, "~> 1.3.2"},
-      {:hackney, "~> 4.14.1"},
       {:jason, "~> 1.4.1"},
       {:tesla, "~> 1.23.0"}
     ]

@@ -9,12 +9,14 @@
 *.ez
 erl_crash.dump
 eth_sync-*.tar
+MANUALS.md
 SESSION
+elixir_genstage_kafka.jpg
+ethereum_pipeline.jpg
 
 # Synced blockchain data & local runtime exports
-# /priv/data/
-# *.jsonl
-# *.jsonl.gz
+priv/data/*.jsonl
+priv/data/*.jsonl.gz
 
 # Secrets & local environment files
 .env
