@@ -8,6 +8,7 @@ defmodule EthSync.ProducerConsumerTest do
   alias EthSync.{
     Block,
     Consumer,
+    Decoder,
     Infura,
     Producer,
     Storage.Jsonl
@@ -133,6 +134,23 @@ defmodule EthSync.ProducerConsumerTest do
     test "fetches, decodes, and persists blocks to a JSONL file", %{tmp_dir: tmp_dir} do
       jsonl_path = Path.join(tmp_dir, "e2e_blocks.jsonl")
       test_pid = self()
+      decoder =
+        start_supervised!(
+          {Decoder, [name: nil, subscribe_to: [{producer, max_demand: 2, min_demand: 1}]]}
+        )
+
+      _consumer =
+        start_supervised!(
+          Supervisor.child_spec(
+            {Consumer,
+              [
+                name: nil,
+                persist_fn: persist_fn,
+                subscribe_to: [{decoder, max_demand: 2, min_demand: 1}]
+              ]},
+              restart: :temporary
+          )
+        )
 
       mock_global(fn %{method: :post, body: body} ->
         case Jason.decode!(body) do

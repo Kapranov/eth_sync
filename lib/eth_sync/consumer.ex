@@ -5,8 +5,16 @@ defmodule EthSync.Consumer do
 
   alias EthSync.{Block, Storage.Jsonl}
 
+  @name __MODULE__
+
   def start_link(opts \\ []) do
-    GenStage.start_link(__MODULE__, opts, name: __MODULE__)
+    start_opts =
+      case Keyword.get(opts, :name, @name) do
+        nil -> []
+        name -> [name: name]
+      end
+
+    GenStage.start_link(@name, opts, start_opts)
   end
 
   @impl true

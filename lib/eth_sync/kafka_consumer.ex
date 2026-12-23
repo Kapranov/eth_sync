@@ -9,11 +9,13 @@ defmodule EthSync.KafkaConsumer do
   @blocks_topic "eth.blocks"
   @txs_topic "eth.transactions"
 
+  @spec start_link(any()) :: :ignore | {:error, any()} | {:ok, pid()}
   def start_link(opts \\ []) do
     GenStage.start_link(__MODULE__, opts, name: __MODULE__)
   end
 
   @impl true
+  @spec init(keyword()) :: {:consumer, %{}, [{:subscribe_to, any()}, ...]}
   def init(opts) do
     endpoints =
       Application.get_env(:eth_sync, :kafka_endpoints, [{"localhost", 9092}])
@@ -40,6 +42,7 @@ defmodule EthSync.KafkaConsumer do
   end
 
   @impl true
+  @spec handle_events(any(), any(), any()) :: {:noreply, [], any()}
   def handle_events(blocks, _from, state) do
     Enum.each(blocks, &publish_block/1)
     {:noreply, [], state}
